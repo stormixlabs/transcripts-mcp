@@ -196,6 +196,33 @@ try {
     );
   }
 
+  await writeSession(thirdRoot, "scope-d", [messageLine("user", "scope-boundary-term from-d")]);
+  const sameProviderRegistry = createRegistry([
+    createFixtureAdapter(join(root, "missing"), [join(root, "missing"), secondRoot, thirdRoot]),
+  ]);
+  const sameProviderBuild = await buildIndex(sameProviderRegistry, { full: true });
+  const sameProviderHits = await searchTranscripts(sameProviderRegistry, {
+    query: "scope-boundary-term",
+    mode: "fts",
+    provider: "fixture",
+  });
+  const unchangedBuild = await buildIndex(sameProviderRegistry);
+  const restrictedRegistry = createRegistry([createFixtureAdapter(secondRoot)]);
+  const restrictedHits = await searchTranscripts(restrictedRegistry, {
+    query: "scope-boundary-term",
+    mode: "fts",
+    provider: "fixture",
+  });
+  if (
+    sameProviderHits.length !== 2 ||
+    restrictedHits.length !== 1 ||
+    unchangedBuild.skipped !== sameProviderBuild.files
+  ) {
+    throw new Error(
+      "Multi-home FTS must find both roots, reuse unchanged files, and scope removed roots",
+    );
+  }
+
   console.info(
     `FTS_RESULT:${JSON.stringify({
       ok: true,
@@ -219,6 +246,7 @@ try {
       unavailableHits: unavailableHits.length,
       secondRootHits: secondRootHits.length,
       multiRootHits: multiRootHits.length,
+      sameProviderHits: sameProviderHits.length,
     })}`,
   );
 } finally {

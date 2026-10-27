@@ -12,9 +12,10 @@ const lineSchema = z.object({
   cwd: z.string().optional(),
 });
 
-export function createFixtureAdapter(root: string) {
+export function createFixtureAdapter(root: string, roots?: string[]) {
   return defineJsonlAdapter({
     id: "fixture",
+    roots: () => roots ?? [root],
     displayName: "Fixture",
     root: () => root,
     sessionFiles: "sessions/*.jsonl",

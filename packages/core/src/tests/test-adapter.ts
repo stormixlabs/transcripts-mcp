@@ -17,12 +17,13 @@ const testLineSchema = z.object({
 export function createTestAdapter(
   root: string,
   sessionFiles = "*.jsonl",
-  options: { projectSlugFromPath?: (path: string) => string | undefined } = {},
+  options: { projectSlugFromPath?: (path: string) => string | undefined; roots?: string[] } = {},
 ) {
   return defineJsonlAdapter({
     id: "test",
     displayName: "Test",
     root: () => root,
+    roots: () => options.roots ?? [root],
     sessionFiles,
     sessionIdFromPath: (path) => basename(path, ".jsonl"),
     lineSchema: testLineSchema,

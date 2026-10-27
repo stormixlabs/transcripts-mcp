@@ -3,7 +3,12 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 
 import { toolContracts } from "@transcripts-mcp/contracts";
-import { walkGlob, type AdapterRegistry, type TranscriptAdapter } from "@transcripts-mcp/core";
+import {
+  availableAdapterRoots,
+  walkGlob,
+  type AdapterRegistry,
+  type TranscriptAdapter,
+} from "@transcripts-mcp/core";
 
 import { sessionCountCap } from "../constants.ts";
 import { runTool } from "../utils.ts";
@@ -55,10 +60,12 @@ export async function listProviders(registry: AdapterRegistry) {
 
 async function countSessionFiles(adapter: TranscriptAdapter): Promise<number | undefined> {
   let count = 0;
-  for await (const path of walkGlob(adapter.root(), adapter.sessionFiles)) {
-    void path;
-    count += 1;
-    if (count > sessionCountCap) return undefined;
+  for (const root of await availableAdapterRoots(adapter)) {
+    for await (const path of walkGlob(root, adapter.sessionFiles)) {
+      void path;
+      count += 1;
+      if (count > sessionCountCap) return undefined;
+    }
   }
   return count;
 }

@@ -5,7 +5,7 @@ import type { CandidateHit, GrepHit, GrepMode, GrepQuery } from "./types.ts";
 import { open, stat } from "node:fs/promises";
 import { performance } from "node:perf_hooks";
 
-import { walkGlob } from "@transcripts-mcp/core";
+import { availableAdapterRoots, walkGlob } from "@transcripts-mcp/core";
 
 import {
   defaultHitLimit,
@@ -47,9 +47,11 @@ export async function* streamScanCandidates(
   for (const adapter of selectedAdapters(registry, query.provider)) {
     assertScanBudget(budget);
     if (!(await adapter.isAvailable())) continue;
-    for await (const filePath of walkGlob(adapter.root(), adapter.sessionFiles)) {
-      assertScanBudget(budget);
-      yield* streamFileHits(filePath, lineMatches, budget);
+    for (const root of await availableAdapterRoots(adapter)) {
+      for await (const filePath of walkGlob(root, adapter.sessionFiles)) {
+        assertScanBudget(budget);
+        yield* streamFileHits(filePath, lineMatches, budget);
+      }
     }
   }
 }

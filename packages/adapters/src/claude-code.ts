@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { defineJsonlAdapter, type Message, type TranscriptAdapter } from "@transcripts-mcp/core";
 
+import { discoverClaudeHomes } from "./claude-homes.ts";
 import {
   contentSchema,
   firstToolName,
@@ -37,10 +38,12 @@ function claudeCodeToMessage(line: ClaudeCodeLine): Message | null {
 }
 
 export function createClaudeCodeAdapter(rootDir?: string): TranscriptAdapter {
+  let roots: string[] | undefined;
   return defineJsonlAdapter({
     id: "claude-code",
     displayName: "Claude Code",
     root: () => rootDir ?? claudeRoot(),
+    roots: () => (roots ??= rootDir === undefined ? discoverClaudeHomes() : [rootDir]),
     sessionFiles: "projects/*/*.jsonl",
     sessionIdFromPath: (filePath) => basename(filePath, ".jsonl"),
     lineSchema: claudeCodeLineSchema,

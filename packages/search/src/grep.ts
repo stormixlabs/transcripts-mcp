@@ -7,7 +7,7 @@ import type { CandidateHit, GrepHit, GrepQuery } from "./types.ts";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { globMatches } from "@transcripts-mcp/core";
+import { availableAdapterRoots, globMatches } from "@transcripts-mcp/core";
 
 import { candidateWindow, defaultHitLimit, maxFileSizeBytes, scanTimeoutMs } from "./constants.ts";
 import { normalizeCandidates } from "./normalize.ts";
@@ -46,9 +46,14 @@ async function* streamNativeCandidates(
   const fallbackBudget = createScanBudget();
   for (const adapter of selectedAdapters(registry, query.provider)) {
     if (!(await adapter.isAvailable())) continue;
-    const root = resolve(adapter.root());
-    const finder = await finderFor(adapter.id, root, Finder);
-    if (finder === undefined) {
+    const roots = await availableAdapterRoots(adapter);
+    const rootFinders = await Promise.all(
+      roots.map(async (root) => ({
+        root,
+        finder: await finderFor(adapter.id, root, Finder),
+      })),
+    );
+    if (rootFinders.some(({ finder }) => finder === undefined)) {
       yield* streamScanCandidates(
         registry,
         {
@@ -61,29 +66,32 @@ async function* streamNativeCandidates(
       continue;
     }
 
-    let cursor: GrepCursor | null = null;
-    for (;;) {
-      const result = finder.grep(query.query, {
-        mode,
-        smartCase: true,
-        maxFileSize: maxFileSizeBytes,
-        pageSize: candidateWindow,
-        beforeContext: 0,
-        afterContext: 0,
-        cursor,
-      });
-      if (!result.ok) break;
-      for (const item of result.value.items) {
-        if (!isAdapterSessionFile(adapter, item.relativePath)) continue;
-        yield {
-          path: join(root, item.relativePath),
-          lineNumber: item.lineNumber,
-          byteOffset: item.byteOffset,
-          score: item.fuzzyScore,
-        };
+    for (const { root, finder } of rootFinders) {
+      if (finder === undefined) continue;
+      let cursor: GrepCursor | null = null;
+      for (;;) {
+        const result = finder.grep(query.query, {
+          mode,
+          smartCase: true,
+          maxFileSize: maxFileSizeBytes,
+          pageSize: candidateWindow,
+          beforeContext: 0,
+          afterContext: 0,
+          cursor,
+        });
+        if (!result.ok) break;
+        for (const item of result.value.items) {
+          if (!isAdapterSessionFile(adapter, item.relativePath)) continue;
+          yield {
+            path: join(root, item.relativePath),
+            lineNumber: item.lineNumber,
+            byteOffset: item.byteOffset,
+            score: item.fuzzyScore,
+          };
+        }
+        if (result.value.nextCursor === null) break;
+        cursor = result.value.nextCursor;
       }
-      if (result.value.nextCursor === null) break;
-      cursor = result.value.nextCursor;
     }
   }
 }

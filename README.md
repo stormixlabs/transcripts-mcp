@@ -170,14 +170,23 @@ The first semantic build downloads the `all-MiniLM-L6-v2` model. Embeddings are 
 
 ## Configuration
 
-Transcript directories are discovered automatically. Set these environment variables in your MCP client's server configuration to override the defaults:
+Transcript directories are discovered automatically. Set these environment variables in your MCP client's server configuration to configure their locations:
 
 | Variable                | Default                       |
 | ----------------------- | ----------------------------- |
 | `CURSOR_HOME`           | `~/.cursor`                   |
-| `CLAUDE_HOME`           | `~/.claude`                   |
+| `CLAUDE_HOME`           | Additional Claude home        |
+| `CLAUDE_CONFIG_DIR`     | Additional Claude home        |
 | `CODEX_HOME`            | `~/.codex`                    |
 | `TRANSCRIPTS_MCP_INDEX` | `~/.transcripts-mcp/index.db` |
+
+Claude discovery includes `~/.claude`, sibling `~/.claude-*` directories containing
+`projects/`, both Claude environment variables above, and every Claude instance's
+`config.homePath` in `~/.t3/userdata/settings.json`. These homes are searched together
+under the `claude-code` provider; setting an environment variable adds a home rather
+than hiding the others. Duplicate directories are searched once. Restart the MCP
+server after adding a home or changing T3 settings. Homes at other locations must
+be referenced by an environment variable or T3 settings.
 
 ## Privacy and local storage
 

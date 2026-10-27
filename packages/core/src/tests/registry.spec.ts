@@ -8,6 +8,16 @@ import { createTestAdapter } from "./test-adapter";
 const fixturesDir = join(import.meta.dirname, "fixtures");
 
 describe("AdapterRegistry", () => {
+  it("should resolve file ownership in any configured root", () => {
+    const second = join(fixturesDir, "other");
+    const registry = createRegistry([
+      createTestAdapter(fixturesDir, "*.jsonl", {
+        roots: [fixturesDir, second],
+      }),
+    ]);
+    expect(registry.resolveByPath(join(second, "session.jsonl"))?.id).toBe("test");
+  });
+
   it("should resolve an adapter by file path", () => {
     const registry = createRegistry();
     const adapter = createTestAdapter(fixturesDir);

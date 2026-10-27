@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import { createRegistry } from "../registry.ts";
 import { createTestAdapter } from "./test-adapter";
 
 const fixturesDir = join(import.meta.dirname, "fixtures");
@@ -38,6 +39,72 @@ describe("defineJsonlAdapter", () => {
       ].join("\n")}\n`,
     );
   }
+
+  it("should deduplicate aliases and preserve path ownership when roots use directory links", async () => {
+    const root = await createTempDir();
+    const parent = await createTempDir();
+    const alias = join(parent, "alias");
+    await symlink(root, alias, process.platform === "win32" ? "junction" : "dir");
+    await writeEnvelopeSession(root, "linked");
+    const adapter = createTestAdapter(alias, "*.jsonl", { roots: [alias, root] });
+    const registry = createRegistry([adapter]);
+    const sessions = [];
+    for await (const session of adapter.listSessions({})) sessions.push(session);
+    expect(sessions).toHaveLength(1);
+    for (const summary of sessions) {
+      expect(registry.resolveByPath(summary.path)).toBe(adapter);
+      expect(
+        (
+          await adapter.readSession({
+            provider: adapter.id,
+            id: summary.id,
+            path: summary.path,
+          })
+        ).messages,
+      ).toHaveLength(1);
+    }
+  });
+
+  it("should list globally ordered sessions and resolve reads across all roots", async () => {
+    const first = await createTempDir();
+    const second = await createTempDir();
+    await writeEnvelopeSession(first, "older");
+    await writeEnvelopeSession(second, "newer");
+    await utimes(join(first, "older.jsonl"), new Date(0), new Date(0));
+    const adapter = createTestAdapter(first, "*.jsonl", {
+      roots: [join(first, "missing"), first, second, second],
+    });
+    expect(await adapter.isAvailable()).toBe(true);
+    const sessions = [];
+    for await (const session of adapter.listSessions({ limit: 1 })) sessions.push(session);
+    expect(sessions.map((session) => session.id)).toEqual(["newer"]);
+    const paged = [];
+    for await (const session of adapter.listSessions({ cursor: "newer" })) paged.push(session.id);
+    expect(paged).toEqual(["older"]);
+    expect((await adapter.readSession({ provider: "test", id: "newer" })).messages).toHaveLength(1);
+    expect(
+      (
+        await adapter.readSession({
+          provider: "test",
+          id: "newer",
+          path: join(second, "newer.jsonl"),
+        })
+      ).id,
+    ).toBe("newer");
+    await writeEnvelopeSession(first, "newer");
+    await expect(adapter.readSession({ provider: "test", id: "newer" })).rejects.toThrow(
+      "provide a session path",
+    );
+    const outside = await createTempDir();
+    await writeEnvelopeSession(outside, "outside");
+    await expect(
+      adapter.readSession({
+        provider: "test",
+        id: "outside",
+        path: join(outside, "outside.jsonl"),
+      }),
+    ).rejects.toThrow("outside adapter roots");
+  });
 
   it("should skip unrecognized lines when safeParse fails", async () => {
     const adapter = createTestAdapter(fixturesDir);

@@ -26,6 +26,7 @@ const ftsResultSchema = z.object({
   unavailableHits: z.number(),
   secondRootHits: z.number(),
   multiRootHits: z.number(),
+  sameProviderHits: z.number(),
 });
 
 describe("fts", () => {
@@ -62,6 +63,7 @@ describe("fts", () => {
     expect(parsed.data.unavailableHits).toBe(0);
     expect(parsed.data.secondRootHits).toBe(1);
     expect(parsed.data.multiRootHits).toBe(2);
+    expect(parsed.data.sameProviderHits).toBe(2);
     if (process.platform === "win32") {
       expect(parsed.data.slashCwdHits).toBe(1);
     }

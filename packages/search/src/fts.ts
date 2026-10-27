@@ -12,6 +12,8 @@ import { z } from "zod";
 
 import { toolContracts } from "@transcripts-mcp/contracts";
 import {
+  availableAdapterRoots,
+  isPathInside,
   normalizeCwd,
   readJsonlLines,
   resolveTranscriptRoot,
@@ -196,9 +198,19 @@ export class TranscriptIndex {
     for (const adapter of registry.list()) {
       resolved.signal?.throwIfAborted();
       if (!(await adapter.isAvailable())) continue;
-      const sourceRoot = await resolveTranscriptRoot(adapter.root());
+      const sourceRoots = await Promise.all(
+        (await availableAdapterRoots(adapter)).map(async (path) => ({
+          path,
+          canonical: await resolveTranscriptRoot(path),
+        })),
+      );
       for await (const summary of adapter.listSessions({})) {
         resolved.signal?.throwIfAborted();
+        const sourceRoot = sourceRoots.find((root) =>
+          isPathInside(summary.path, root.path),
+        )?.canonical;
+        if (sourceRoot === undefined)
+          throw new Error(`Session path is outside adapter roots: ${summary.path}`);
         seen.add(summary.path);
         const info = await stat(summary.path);
         const prior = previous.get(summary.path);
@@ -631,12 +643,13 @@ export async function searchTranscripts(
 
 async function resolveSearchScopes(registry: AdapterRegistry): Promise<SearchScope[]> {
   const adapters = await registry.listAvailable();
-  return Promise.all(
-    adapters.map(async (adapter) => ({
-      provider: adapter.id,
-      root: await resolveTranscriptRoot(adapter.root()),
-    })),
-  );
+  const scopes: SearchScope[] = [];
+  for (const adapter of adapters) {
+    for (const root of await availableAdapterRoots(adapter)) {
+      scopes.push({ provider: adapter.id, root: await resolveTranscriptRoot(root) });
+    }
+  }
+  return scopes;
 }
 
 function appendScopeFilter(

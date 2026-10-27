@@ -1,7 +1,6 @@
 import type { TranscriptAdapter } from "./adapter";
 
-import { resolve as resolvePath } from "node:path";
-
+import { adapterRoots } from "./adapter";
 import { isPathInside } from "./paths";
 
 export class AdapterRegistry {
@@ -43,11 +42,12 @@ export class AdapterRegistry {
     let owner: TranscriptAdapter | undefined;
     let ownerRootLength = -1;
     for (const adapter of this.adapters.values()) {
-      const root = resolvePath(adapter.root());
-      if (!isPathInside(filePath, root)) continue;
-      if (root.length > ownerRootLength) {
-        owner = adapter;
-        ownerRootLength = root.length;
+      for (const root of adapterRoots(adapter)) {
+        if (!isPathInside(filePath, root)) continue;
+        if (root.length > ownerRootLength) {
+          owner = adapter;
+          ownerRootLength = root.length;
+        }
       }
     }
     return owner;

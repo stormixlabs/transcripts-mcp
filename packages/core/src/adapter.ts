@@ -9,7 +9,8 @@ import type {
   SessionSummary,
 } from "./types";
 
-import { stat } from "node:fs/promises";
+import { realpath, stat } from "node:fs/promises";
+import { resolve } from "node:path";
 
 import { walkGlob } from "./glob";
 import {
@@ -19,12 +20,13 @@ import {
   readLastJsonlLine,
   type ParseJsonLineResult,
 } from "./jsonl";
-import { matchesCwdFilter, resolveTranscriptFile } from "./paths";
+import { isPathInside, matchesCwdFilter, resolveTranscriptFile } from "./paths";
 
 export interface TranscriptAdapter {
   readonly id: string;
   readonly displayName: string;
   root(): string;
+  roots?(): string[];
   isAvailable(): Promise<boolean>;
   listSessions(opts: ListOptions): AsyncIterable<SessionSummary>;
   readSession(ref: SessionRef, options?: ReadSessionOptions): Promise<Session>;
@@ -38,6 +40,7 @@ interface JsonlAdapterSpec<TLine> {
   id: string;
   displayName: string;
   root: () => string;
+  roots?: () => string[];
   sessionFiles: string;
   sessionIdFromPath: (path: string) => string;
   lineSchema: ZodType<TLine>;
@@ -105,20 +108,17 @@ export function defineJsonlAdapter<TLine>(spec: JsonlAdapterSpec<TLine>): Transc
     id: spec.id,
     displayName: spec.displayName,
     root: spec.root,
+    roots: () => adapterRoots(spec),
     async isAvailable() {
-      try {
-        const info = await stat(spec.root());
-        return info.isDirectory();
-      } catch {
-        return false;
-      }
+      return (await availableAdapterRoots(spec)).length > 0;
     },
     async *listSessions(opts: ListOptions = {}) {
       if (opts.provider !== undefined && opts.provider !== spec.id) return;
-      const root = spec.root();
-      if (!(await directoryExists(root))) return;
-
-      const files = await collectSessionFiles(root, spec.sessionFiles);
+      const files: SessionFile[] = [];
+      for (const root of await availableAdapterRoots(spec)) {
+        files.push(...(await collectSessionFiles(root, spec.sessionFiles)));
+      }
+      files.sort(compareSessionFiles);
       let seenCursor = opts.cursor === undefined;
       let yielded = 0;
 
@@ -204,13 +204,32 @@ export function defineJsonlAdapter<TLine>(spec: JsonlAdapterSpec<TLine>): Transc
   };
 }
 
-async function directoryExists(path: string): Promise<boolean> {
-  try {
-    const info = await stat(path);
-    return info.isDirectory();
-  } catch {
-    return false;
+export function adapterRoots(adapter: Pick<TranscriptAdapter, "root" | "roots">): string[] {
+  return [...new Set((adapter.roots?.() ?? [adapter.root()]).map((root) => resolve(root)))];
+}
+
+export async function availableAdapterRoots(
+  adapter: Pick<TranscriptAdapter, "root" | "roots">,
+): Promise<string[]> {
+  const roots = new Map<string, string>();
+  for (const root of adapterRoots(adapter)) {
+    try {
+      const canonical = await realpath(root);
+      if ((await stat(canonical)).isDirectory() && !roots.has(canonical))
+        roots.set(canonical, root);
+    } catch {
+      continue;
+    }
   }
+  return [...roots.values()];
+}
+
+function compareSessionFiles(left: SessionFile, right: SessionFile): number {
+  const delta = right.mtime.getTime() - left.mtime.getTime();
+  if (delta !== 0) return delta;
+  if (left.path < right.path) return -1;
+  if (left.path > right.path) return 1;
+  return 0;
 }
 
 async function collectSessionFiles(root: string, pattern: string): Promise<SessionFile[]> {
@@ -224,13 +243,6 @@ async function collectSessionFiles(root: string, pattern: string): Promise<Sessi
       continue;
     }
   }
-  files.sort((left, right) => {
-    const delta = right.mtime.getTime() - left.mtime.getTime();
-    if (delta !== 0) return delta;
-    if (left.path < right.path) return -1;
-    if (left.path > right.path) return 1;
-    return 0;
-  });
   return files;
 }
 
@@ -313,19 +325,29 @@ async function resolveSessionPath<TLine>(
   if (ref.provider !== spec.id) {
     throw new Error(`Adapter ${spec.id} cannot read provider ${ref.provider}`);
   }
+  const roots = await availableAdapterRoots(spec);
   if (ref.path !== undefined) {
-    const canonicalPath = await resolveTranscriptFile(ref.path, spec.root(), spec.sessionFiles);
-    if (spec.sessionIdFromPath(canonicalPath) !== ref.id) {
+    const canonicalPath = await realpath(ref.path);
+    const canonicalRoots = await Promise.all(roots.map((root) => realpath(root)));
+    const root = canonicalRoots.find((candidate) => isPathInside(canonicalPath, candidate));
+    if (root === undefined) throw new Error(`Session path is outside adapter roots: ${ref.path}`);
+    const validatedPath = await resolveTranscriptFile(canonicalPath, root, spec.sessionFiles);
+    if (spec.sessionIdFromPath(validatedPath) !== ref.id) {
       throw new Error(`Session id does not match session path: ${ref.provider}/${ref.id}`);
     }
-    return canonicalPath;
+    return validatedPath;
   }
 
-  const root = spec.root();
-  for await (const absolutePath of walkGlob(root, spec.sessionFiles)) {
-    if (spec.sessionIdFromPath(absolutePath) === ref.id) {
-      return absolutePath;
+  const matches: string[] = [];
+  for (const root of roots) {
+    for await (const absolutePath of walkGlob(root, spec.sessionFiles)) {
+      if (spec.sessionIdFromPath(absolutePath) === ref.id) matches.push(absolutePath);
     }
   }
+  if (matches.length > 1) {
+    throw new Error(`Multiple sessions match ${ref.provider}/${ref.id}; provide a session path`);
+  }
+  const match = matches[0];
+  if (match !== undefined) return match;
   throw new Error(`Session not found: ${ref.provider}/${ref.id}`);
 }

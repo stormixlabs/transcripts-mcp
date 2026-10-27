@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { readJsonlLinesAt } from "@transcripts-mcp/core";
+import { createRegistry, readJsonlLinesAt } from "@transcripts-mcp/core";
 
 import {
   candidateWindow,
@@ -22,9 +22,9 @@ import {
 import { normalizeCandidates } from "../normalize.ts";
 import { scanGrep } from "../scan.ts";
 import {
+  createFixtureAdapter,
   createFixtureRegistry,
   createFixtureRoot,
-  createFixtureAdapter,
   messageLine,
   removeFixtureRoot,
   writeSession,
@@ -61,6 +61,20 @@ describe("grep transcripts", () => {
     ]);
     return root;
   }
+
+  it("should find messages across every root of one provider", async () => {
+    const first = await createFixtureRoot();
+    const second = await createFixtureRoot();
+    roots.push(first, second);
+    await writeSession(first, "first", [messageLine("user", "shared-home-needle first")]);
+    await writeSession(second, "second", [messageLine("user", "shared-home-needle second")]);
+    const registry = createRegistry([createFixtureAdapter(first, [first, second, second])]);
+    for (const search of [scanGrep, grepTranscripts]) {
+      const hits = await search(registry, { query: "shared-home-needle", provider: "fixture" });
+      expect(hits.map((hit) => hit.sessionId).sort()).toEqual(["first", "second"]);
+      expect(hits.every((hit) => hit.provider === "fixture")).toBe(true);
+    }
+  });
 
   it("should match only adapter session files when checking finder paths", async () => {
     const root = await createFixtureRoot();
