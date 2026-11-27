@@ -335,6 +335,19 @@ describe("defineJsonlAdapter", () => {
     expect(session.startedAt?.toISOString()).toBe("2026-08-16T15:16:16.745Z");
   });
 
+  it("should match the cwd in the last line when the summary head has no cwd", async () => {
+    const root = await createTempDir();
+    const header = JSON.stringify({ type: "msg", role: "user", text: "hello" });
+    const tail = JSON.stringify({ type: "msg", role: "assistant", text: "tail", cwd: "/tail" });
+    const lines = Array<string>(64).fill(header);
+    lines.push(tail);
+    await writeFile(join(root, "late-cwd.jsonl"), lines.join("\n"));
+    const adapter = createTestAdapter(root);
+    const found = await Array.fromAsync(adapter.listSessions({ cwd: "/tail" }));
+    expect(found.map((session) => session.cwd)).toEqual(["/tail"]);
+    expect(await Array.fromAsync(adapter.listSessions({ cwd: "/elsewhere" }))).toEqual([]);
+  });
+
   it("should list a session when the cwd filter matches a project slug", async () => {
     const root = await createTempDir();
     const sessionDir = join(root, "projects", "v-dev-demo", "agent-transcripts", "slug-sess");

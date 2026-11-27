@@ -5,14 +5,18 @@ import type { AdapterRegistry, TranscriptAdapter } from "@transcripts-mcp/core";
 import type { CandidateHit, GrepHit, GrepQuery } from "./types.ts";
 
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
 
-import { availableAdapterRoots, globMatches } from "@transcripts-mcp/core";
+import {
+  globMatches,
+  isCompressedJsonl,
+  resolveTranscriptFile,
+  resolveTranscriptRoot,
+} from "@transcripts-mcp/core";
 
-import { candidateWindow, defaultHitLimit, maxFileSizeBytes, scanTimeoutMs } from "./constants.ts";
+import { candidateWindow, maxFileSizeBytes, scanTimeoutMs } from "./constants.ts";
 import { normalizeCandidates } from "./normalize.ts";
-import { createScanBudget, scanGrep, streamScanCandidates, validateGrepPattern } from "./scan.ts";
-import { selectedAdapters } from "./utils.ts";
+import { scanGrep } from "./scan.ts";
 
 type FileFinderClass = typeof FileFinder;
 
@@ -28,71 +32,64 @@ export function isGrepAvailable(): boolean {
 export async function grepTranscripts(
   registry: AdapterRegistry,
   query: GrepQuery,
+  onPartial?: (reason: string) => void,
 ): Promise<GrepHit[]> {
   const Finder = await loadFileFinder();
-  if (Finder === undefined) return scanGrep(registry, query);
-  validateGrepPattern(query.query, query.mode ?? "plain");
-
-  const limit = query.limit ?? defaultHitLimit;
-  return normalizeCandidates(registry, streamNativeCandidates(registry, query, Finder), limit);
+  if (Finder === undefined) return scanGrep(registry, query, { onPartial });
+  return scanGrep(registry, query, { onPartial }, async (adapter, root, limit) => {
+    const finder = await finderFor(adapter.id, root, Finder);
+    if (finder === undefined) return undefined;
+    return normalizeCandidates(
+      adapter,
+      streamNativeCandidates(adapter, root, query, finder),
+      limit,
+    );
+  });
 }
 
 async function* streamNativeCandidates(
-  registry: AdapterRegistry,
+  adapter: TranscriptAdapter,
+  root: string,
   query: GrepQuery,
-  Finder: FileFinderClass,
+  finder: FileFinder,
 ): AsyncIterable<CandidateHit> {
   const mode = query.mode ?? "plain";
-  const fallbackBudget = createScanBudget();
-  for (const adapter of selectedAdapters(registry, query.provider)) {
-    if (!(await adapter.isAvailable())) continue;
-    const roots = await availableAdapterRoots(adapter);
-    const rootFinders = await Promise.all(
-      roots.map(async (root) => ({
-        root,
-        finder: await finderFor(adapter.id, root, Finder),
-      })),
-    );
-    if (rootFinders.some(({ finder }) => finder === undefined)) {
-      yield* streamScanCandidates(
-        registry,
-        {
-          query: query.query,
-          mode: query.mode,
-          provider: adapter.id,
-        },
-        fallbackBudget,
-      );
-      continue;
-    }
-
-    for (const { root, finder } of rootFinders) {
-      if (finder === undefined) continue;
-      let cursor: GrepCursor | null = null;
-      for (;;) {
-        const result = finder.grep(query.query, {
-          mode,
-          smartCase: true,
-          maxFileSize: maxFileSizeBytes,
-          pageSize: candidateWindow,
-          beforeContext: 0,
-          afterContext: 0,
-          cursor,
-        });
-        if (!result.ok) break;
-        for (const item of result.value.items) {
-          if (!isAdapterSessionFile(adapter, item.relativePath)) continue;
-          yield {
-            path: join(root, item.relativePath),
-            lineNumber: item.lineNumber,
-            byteOffset: item.byteOffset,
-            score: item.fuzzyScore,
-          };
-        }
-        if (result.value.nextCursor === null) break;
-        cursor = result.value.nextCursor;
+  const canonicalRoot = await resolveTranscriptRoot(root);
+  let lastRelativePath: string | undefined;
+  let canonicalPath: string | undefined;
+  let cursor: GrepCursor | null = null;
+  for (;;) {
+    const result = finder.grep(query.query, {
+      mode,
+      smartCase: true,
+      maxFileSize: maxFileSizeBytes,
+      pageSize: candidateWindow,
+      beforeContext: 0,
+      afterContext: 0,
+      cursor,
+    });
+    if (!result.ok) break;
+    for (const item of result.value.items) {
+      if (!isAdapterSessionFile(adapter, item.relativePath)) continue;
+      if (isCompressedJsonl(item.relativePath)) continue;
+      if (item.relativePath !== lastRelativePath) {
+        lastRelativePath = item.relativePath;
+        canonicalPath = await resolveTranscriptFile(
+          join(root, item.relativePath),
+          [canonicalRoot],
+          adapter.sessionFiles,
+        ).catch(() => undefined);
       }
+      if (canonicalPath === undefined) continue;
+      yield {
+        path: join(root, relative(canonicalRoot, canonicalPath)),
+        lineNumber: item.lineNumber,
+        byteOffset: item.byteOffset,
+        score: item.fuzzyScore,
+      };
     }
+    if (result.value.nextCursor === null) break;
+    cursor = result.value.nextCursor;
   }
 }
 

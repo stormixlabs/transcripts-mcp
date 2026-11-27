@@ -2,23 +2,23 @@ import { realpath, stat } from "node:fs/promises";
 import { platform } from "node:os";
 import { isAbsolute, normalize, relative, resolve, sep } from "node:path";
 
-import { globMatches } from "./glob";
+import { globMatches, type GlobPattern } from "./glob";
 
 export async function resolveTranscriptFile(
   filePath: string,
-  root: string,
-  sessionFiles: string,
+  canonicalRoots: readonly string[],
+  sessionFiles: GlobPattern,
 ): Promise<string> {
-  const canonicalRoot = await resolveTranscriptRoot(root);
   const canonicalPath = await realpath(filePath);
-  if (!isPathInside(canonicalPath, canonicalRoot)) {
-    throw new Error(`Session path is outside adapter root: ${filePath}`);
+  const containingRoots = canonicalRoots.filter((root) => isPathInside(canonicalPath, root));
+  if (containingRoots.length === 0) {
+    throw new Error(`Session path is outside adapter roots: ${filePath}`);
   }
   const fileStats = await stat(canonicalPath);
   if (!fileStats.isFile()) {
     throw new Error(`Session path is not a file: ${filePath}`);
   }
-  if (!globMatches(relative(canonicalRoot, canonicalPath), sessionFiles)) {
+  if (!containingRoots.some((root) => globMatches(relative(root, canonicalPath), sessionFiles))) {
     throw new Error(`Session path does not match adapter session files: ${filePath}`);
   }
   return canonicalPath;

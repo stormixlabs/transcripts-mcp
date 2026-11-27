@@ -93,6 +93,8 @@ export async function smokeMcpArtifact(
     child = spawn(resolveCommand(command), [...args], {
       env: {
         ...process.env,
+        HOME: isolatedRoot,
+        USERPROFILE: isolatedRoot,
         CURSOR_HOME: join(isolatedRoot, "cursor"),
         CLAUDE_HOME: join(isolatedRoot, "claude"),
         CODEX_HOME: join(isolatedRoot, "codex"),

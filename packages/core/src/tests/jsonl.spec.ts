@@ -1,6 +1,7 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { zstdCompressSync } from "node:zlib";
 
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -28,10 +29,10 @@ describe("jsonl", () => {
     await Promise.all(tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
   });
 
-  async function writeTempFile(contents: string): Promise<string> {
+  async function writeTempFile(contents: string | Buffer, name = "session.jsonl"): Promise<string> {
     const dir = await mkdtemp(join(tmpdir(), "transcripts-jsonl-"));
     tempDirs.push(dir);
-    const path = join(dir, "session.jsonl");
+    const path = join(dir, name);
     await writeFile(path, contents);
     return path;
   }
@@ -66,6 +67,32 @@ describe("jsonl", () => {
       lines.push(line);
     }
     expect(lines).toEqual(["first", "middle", "last"]);
+  });
+
+  it("should read logical lines across Zstandard frames when a rollout is archived", async () => {
+    const longLine = "🛰".repeat(15000);
+    const archive = Buffer.concat([
+      zstdCompressSync("\ufefffirst\r\n"),
+      zstdCompressSync(`\r\n${longLine}\nlast\n\n`),
+    ]);
+    const path = await writeTempFile(archive, "session.jsonl.ZST");
+    expect(await readFirstJsonlLine(path)).toBe("first");
+    expect(await readLastJsonlLine(path)).toBe("last");
+    expect(await readJsonlLinesAt(path, [2, 3, 8])).toEqual(
+      new Map([
+        [2, ""],
+        [3, longLine],
+      ]),
+    );
+    const offset = Buffer.byteLength(`\ufefffirst\r\n\r\n${longLine}\n`);
+    expect(await readJsonlLinesAtOffsets(path, [{ lineNumber: 4, byteOffset: offset }])).toEqual(
+      new Map([[4, "last"]]),
+    );
+  });
+
+  it("should surface decoder errors when an archive contains invalid data", async () => {
+    const path = await writeTempFile("invalid archive", "session.jsonl.zst");
+    await expect(readLastJsonlLine(path)).rejects.toThrow();
   });
 
   it("should stop after the requested number of lines when reading a file head", async () => {

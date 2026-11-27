@@ -27,6 +27,7 @@ import {
   createFixtureRoot,
   messageLine,
   removeFixtureRoot,
+  writeArchivedSession,
   writeSession,
 } from "./helpers.ts";
 
@@ -114,6 +115,70 @@ describe("grep transcripts", () => {
     expect(hits[0]?.message.text).toBe("visible unique phrase alpha42");
     expect(hits[0]?.provider).toBe("fixture");
     expect(hits[0]?.sessionId).toBe("one");
+  });
+
+  it("should search plain and archived messages across one provider's roots", async () => {
+    const primary = await createFixtureRoot();
+    const secondary = await createFixtureRoot();
+    roots.push(primary, secondary);
+    await writeSession(primary, "plain", [messageLine("user", "gearbox plain")]);
+    await writeArchivedSession(secondary, "archive", [
+      JSON.stringify({ metadata: "gearbox" }),
+      messageLine("assistant", "gearbox archive"),
+    ]);
+    const registry = createRegistry([createFixtureAdapter(primary, [primary, secondary])]);
+    for (const search of [grepTranscripts, scanGrep]) {
+      const hits = await search(registry, { query: "gearbox", provider: "fixture" });
+      expect(hits.map((hit) => [hit.sessionId, hit.lineNumber, hit.message.text])).toEqual([
+        ["plain", 1, "gearbox plain"],
+        ["archive", 2, "gearbox archive"],
+      ]);
+    }
+  });
+
+  it("should count decompressed bytes against the scan budget", async () => {
+    const root = await createFixtureRoot();
+    roots.push(root);
+    await writeArchivedSession(root, "compressed", [messageLine("user", "x".repeat(16_384))]);
+    await expect(
+      scanGrep(createFixtureRegistry(root), { query: "absent" }, { maxBytes: 1024 }),
+    ).rejects.toThrow("Grep scan exceeds 1024 bytes");
+  });
+
+  it("should retain confirmed hits when an archive exceeds the line limit", async () => {
+    const primary = await createFixtureRoot();
+    const secondary = await createFixtureRoot();
+    roots.push(primary, secondary);
+    await writeSession(primary, "plain", [messageLine("user", "gearbox plain")]);
+    await writeArchivedSession(secondary, "archive", [
+      messageLine("user", "gearbox archive"),
+      "x".repeat(maxGrepLineBytes + 1),
+    ]);
+    const registry = createRegistry([createFixtureAdapter(primary, [primary, secondary])]);
+    const notices: string[] = [];
+    const hits = await grepTranscripts(registry, { query: "gearbox" }, (reason) =>
+      notices.push(reason),
+    );
+    expect(hits.map((hit) => hit.sessionId)).toEqual(["plain", "archive"]);
+    expect(notices).toEqual([expect.stringContaining("Grep line exceeds")]);
+    await expect(
+      grepTranscripts(registry, { query: "absent" }, (reason) => notices.push(reason)),
+    ).rejects.toThrow("Grep line exceeds");
+    expect(notices).toHaveLength(1);
+  });
+
+  it("should propagate archive decoder errors after an earlier match", async () => {
+    const primary = await createFixtureRoot();
+    const secondary = await createFixtureRoot();
+    roots.push(primary, secondary);
+    await writeSession(primary, "plain", [messageLine("user", "gearbox plain")]);
+    await writeFile(join(secondary, "sessions", "broken.jsonl.zst"), "invalid zstandard frame");
+    const registry = createRegistry([createFixtureAdapter(primary, [primary, secondary])]);
+    const notices: string[] = [];
+    await expect(
+      grepTranscripts(registry, { query: "gearbox" }, (reason) => notices.push(reason)),
+    ).rejects.toThrow();
+    expect(notices).toEqual([]);
   });
 
   it("should compile and match a normal fallback regex", async () => {
@@ -257,7 +322,7 @@ describe("grep transcripts", () => {
     ];
     const reads: string[] = [];
     const hits = await normalizeCandidates(
-      createFixtureRegistry(root),
+      createFixtureAdapter(root),
       iterate(candidates),
       10,
       (filePath, pathCandidates) => {
@@ -300,7 +365,7 @@ describe("grep transcripts", () => {
     }
 
     const hits = await normalizeCandidates(
-      createFixtureRegistry(root),
+      createFixtureAdapter(root),
       denseCandidates(),
       1,
       async (_filePath, pathCandidates) => {
@@ -333,7 +398,7 @@ describe("grep transcripts", () => {
     const secondOffset = Buffer.byteLength(`${lines[0]}\n`);
     const thirdOffset = secondOffset + Buffer.byteLength(`${lines[1]}\n`);
     const hits = await normalizeCandidates(
-      createFixtureRegistry(root),
+      createFixtureAdapter(root),
       iterate([
         { path, lineNumber: 3, byteOffset: thirdOffset },
         { path, lineNumber: 1, byteOffset: 0 },

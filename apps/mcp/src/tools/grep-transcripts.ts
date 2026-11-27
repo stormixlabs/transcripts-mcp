@@ -31,15 +31,22 @@ export function registerGrepTranscripts(server: McpServer, registry: AdapterRegi
       description: contract.description,
       inputSchema: grepTranscriptsInputSchema,
     },
-    async (input) => runTool(() => grepTranscripts(registry, input)),
+    async (input) => grepTranscripts(registry, input),
   );
 }
 
-async function grepTranscripts(registry: AdapterRegistry, input: GrepTranscriptsInput) {
-  return searchGrep(registry, {
-    query: input.query,
-    mode: input.mode,
-    provider: input.provider,
-    limit: input.limit,
-  });
+export async function grepTranscripts(registry: AdapterRegistry, input: GrepTranscriptsInput) {
+  let partialReason: string | undefined;
+  const result = await runTool(() =>
+    searchGrep(registry, input, (reason) => {
+      partialReason = reason;
+    }),
+  );
+  if (partialReason !== undefined) {
+    result.content.push({
+      type: "text",
+      text: `Partial results. ${partialReason}. To search the full collection, run build_index and then search_transcripts.`,
+    });
+  }
+  return result;
 }

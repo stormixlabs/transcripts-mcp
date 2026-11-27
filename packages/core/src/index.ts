@@ -3,11 +3,18 @@ export type { TranscriptAdapter } from "./adapter";
 export { availableAdapterRoots, defineJsonlAdapter } from "./adapter";
 export { AdapterRegistry, createRegistry } from "./registry";
 export { globMatches, walkGlob } from "./glob";
-export { readJsonlLines, readJsonlLinesAt, readJsonlLinesAtOffsets } from "./jsonl";
+export {
+  createJsonlReadStream,
+  isCompressedJsonl,
+  readJsonlLines,
+  readJsonlLinesAt,
+  readJsonlLinesAtOffsets,
+} from "./jsonl";
 export {
   isPathInside,
   matchesCwdFilter,
   normalizeCwd,
+  resolveTranscriptFile,
   resolveTranscriptRoot,
   slugifyCwd,
 } from "./paths";

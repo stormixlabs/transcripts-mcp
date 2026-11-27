@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { zstdCompressSync } from "node:zlib";
 
 import { z } from "zod";
 
@@ -18,8 +19,8 @@ export function createFixtureAdapter(root: string, roots?: string[]) {
     roots: () => roots ?? [root],
     displayName: "Fixture",
     root: () => root,
-    sessionFiles: "sessions/*.jsonl",
-    sessionIdFromPath: (filePath) => basename(filePath, ".jsonl"),
+    sessionFiles: ["sessions/*.jsonl", "sessions/*.jsonl.zst"],
+    sessionIdFromPath: (filePath) => basename(basename(filePath, ".zst"), ".jsonl"),
     lineSchema,
     toMessage: (line) => ({ role: line.role, text: line.text }),
     cwdFromLine: (line) => line.cwd,
@@ -58,6 +59,16 @@ export async function createFixtureRoot(): Promise<string> {
 export async function writeSession(root: string, id: string, lines: string[]): Promise<string> {
   const path = join(root, "sessions", `${id}.jsonl`);
   await writeFile(path, `${lines.join("\n")}\n`);
+  return path;
+}
+
+export async function writeArchivedSession(
+  root: string,
+  id: string,
+  lines: string[],
+): Promise<string> {
+  const path = join(root, "sessions", `${id}.jsonl.zst`);
+  await writeFile(path, zstdCompressSync(Buffer.from(lines.join("\r\n"))));
   return path;
 }
 

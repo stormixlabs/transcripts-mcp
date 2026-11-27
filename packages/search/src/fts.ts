@@ -5,7 +5,7 @@ import type { BuildIndexOptions, SearchHit, SearchQuery, SearchScope } from "./t
 import { Database } from "bun:sqlite";
 import { mkdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { setImmediate } from "node:timers/promises";
 
 import { z } from "zod";
@@ -13,6 +13,7 @@ import { z } from "zod";
 import { toolContracts } from "@transcripts-mcp/contracts";
 import {
   availableAdapterRoots,
+  globMatches,
   isPathInside,
   normalizeCwd,
   readJsonlLines,
@@ -198,16 +199,18 @@ export class TranscriptIndex {
     for (const adapter of registry.list()) {
       resolved.signal?.throwIfAborted();
       if (!(await adapter.isAvailable())) continue;
-      const sourceRoots = await Promise.all(
+      const roots = await Promise.all(
         (await availableAdapterRoots(adapter)).map(async (path) => ({
           path,
           canonical: await resolveTranscriptRoot(path),
         })),
       );
-      for await (const summary of adapter.listSessions({})) {
+      for await (const summary of adapter.listSessions({ fileMetadataOnly: true })) {
         resolved.signal?.throwIfAborted();
-        const sourceRoot = sourceRoots.find((root) =>
-          isPathInside(summary.path, root.path),
+        const sourceRoot = roots.find(
+          (root) =>
+            isPathInside(summary.path, root.path) &&
+            globMatches(relative(root.path, summary.path), adapter.sessionFiles),
         )?.canonical;
         if (sourceRoot === undefined)
           throw new Error(`Session path is outside adapter roots: ${summary.path}`);
@@ -642,12 +645,10 @@ export async function searchTranscripts(
 }
 
 async function resolveSearchScopes(registry: AdapterRegistry): Promise<SearchScope[]> {
-  const adapters = await registry.listAvailable();
   const scopes: SearchScope[] = [];
-  for (const adapter of adapters) {
-    for (const root of await availableAdapterRoots(adapter)) {
+  for (const adapter of await registry.listAvailable()) {
+    for (const root of await availableAdapterRoots(adapter))
       scopes.push({ provider: adapter.id, root: await resolveTranscriptRoot(root) });
-    }
   }
   return scopes;
 }

@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { mkdtemp, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,6 +12,7 @@ import {
   createSlugFixtureAdapter,
   messageLine,
   removeFixtureRoot,
+  writeArchivedSession,
   writeSession,
   writeSlugSession,
 } from "./helpers.ts";
@@ -181,6 +183,22 @@ try {
     query: "scope-boundary-term",
     mode: "fts",
   });
+
+  await writeArchivedSession(secondRoot, "archived", [
+    messageLine("assistant", "archived gearbox", "/tmp/archive"),
+  ]);
+  const bothRoots = createRegistry([createFixtureAdapter(root, [root, secondRoot])]);
+  await buildIndex(bothRoots);
+  const bothScoped = await searchTranscripts(bothRoots, { query: "scope-boundary-term" });
+  assert.deepEqual(bothScoped.map((hit) => hit.sessionId).sort(), ["scope-a", "scope-b"]);
+  assert.equal((await buildIndex(bothRoots)).files, 0);
+  assert.deepEqual(
+    (await searchTranscripts(secondRegistry, { query: "gearbox", cwd: "/tmp/archive" })).map(
+      (hit) => hit.sessionId,
+    ),
+    ["archived"],
+  );
+  assert.deepEqual(await searchTranscripts(registry, { query: "gearbox" }), []);
 
   if (
     firstRootHits.length !== 1 ||

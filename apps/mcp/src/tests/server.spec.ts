@@ -2,20 +2,24 @@ import { spawnSync } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { zstdCompressSync } from "node:zlib";
 
 import { McpServer } from "@modelcontextprotocol/server";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
-import { toolNames } from "@transcripts-mcp/contracts";
+import { toolContracts, toolNames } from "@transcripts-mcp/contracts";
 import { createRegistry, defineJsonlAdapter } from "@transcripts-mcp/core";
 import { IndexRebuildRequiredError } from "@transcripts-mcp/search/errors";
-import { grepTranscripts } from "@transcripts-mcp/search/grep";
 
 import { getTranscript } from "../tools/get-transcript.ts";
+import { grepTranscripts } from "../tools/grep-transcripts.ts";
 import { listProviders } from "../tools/list-providers.ts";
 import { listSessions, registerListSessions } from "../tools/list-sessions.ts";
 import { runTool } from "../utils.ts";
+
+// The package entry also loads bun:sqlite. Run the real grep implementation in Node.
+vi.mock("@transcripts-mcp/search", () => import("@transcripts-mcp/search/grep"));
 
 const lineSchema = z.object({
   role: z.enum(["user", "assistant", "system"]),
@@ -91,9 +95,24 @@ describe("createServer", () => {
 
   it("should surface invalid fallback regexes as tool errors", async () => {
     const { registry } = await createFakeRegistry();
-    const result = await runTool(() => grepTranscripts(registry, { query: "[", mode: "regex" }));
+    const result = await grepTranscripts(registry, { query: "[", mode: "regex", limit: 10 });
     expect(result).toMatchObject({ isError: true });
     expect(result.content[0]?.text).toContain("Invalid regex");
+  });
+
+  it("should return earlier grep hits with a notice when an archive exceeds a scan limit", async () => {
+    const archiveRoot = await mkdtemp(join(tmpdir(), "transcripts-mcp-"));
+    roots.push(archiveRoot);
+    const { registry, sessionId } = await createFakeRegistry([archiveRoot]);
+    const maxLineBytes = toolContracts.grepTranscripts.resourceLimits.maxLineBytes;
+    await writeFile(
+      join(archiveRoot, "rollout-large.jsonl.zst"),
+      zstdCompressSync("x".repeat(maxLineBytes + 1)),
+    );
+
+    const result = await grepTranscripts(registry, { query: "hello", mode: "plain", limit: 10 });
+    expect(JSON.parse(result.content[0]?.text ?? "null")).toMatchObject([{ sessionId }]);
+    expect(result.content[1]?.text).toContain("Partial results. Grep line exceeds");
   });
 
   it("should preserve structured index recovery errors", async () => {
@@ -138,21 +157,24 @@ describe("createServer", () => {
     expect(result.content[0]?.text).not.toContain("secret");
   });
 
-  it("should report availability and a session count when list_providers walks a fake root", async () => {
-    const { registry } = await createFakeRegistry();
+  it("should count each session file once across all available provider roots", async () => {
+    const secondRoot = await mkdtemp(join(tmpdir(), "transcripts-mcp-"));
+    roots.push(secondRoot);
+    await writeFile(join(secondRoot, "second.jsonl"), "");
+    const { registry } = await createFakeRegistry([secondRoot, secondRoot]);
     const providers = await listProviders(registry);
     expect(providers).toEqual([
       {
         id: "fake",
         displayName: "Fake",
         available: true,
-        sessionCount: 1,
+        sessionCount: 2,
       },
     ]);
   });
 });
 
-async function createFakeRegistry() {
+async function createFakeRegistry(additionalRoots: string[] = []) {
   const root = await mkdtemp(join(tmpdir(), "transcripts-mcp-"));
   roots.push(root);
 
@@ -166,7 +188,8 @@ async function createFakeRegistry() {
     id: "fake",
     displayName: "Fake",
     root: () => root,
-    sessionFiles: "*.jsonl",
+    roots: () => [root, ...additionalRoots],
+    sessionFiles: ["*.jsonl", "rollout-*.jsonl.zst"],
     sessionIdFromPath: (filePath) => basename(filePath, ".jsonl"),
     lineSchema,
     toMessage: (line) => ({ role: line.role, text: line.text }),

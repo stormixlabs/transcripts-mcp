@@ -65,7 +65,7 @@ export const infoPages = {
       },
       {
         title: "Test locally",
-        body: "Clone the repository and install its dependencies. Point CURSOR_HOME, CLAUDE_HOME, and CODEX_HOME at separate temporary directories containing anonymized transcript fixtures, and set TRANSCRIPTS_MCP_INDEX to a temporary index.db path. Then configure your MCP client to run bun apps/mcp/src/index.ts from the repository. The adapter tests include fixtures you can use as examples of each tool's directory layout.",
+        body: "Clone the repository and install its dependencies. Give the MCP server a temporary home directory using USERPROFILE on Windows or HOME on macOS and Linux. Place synthetic fixtures under .cursor, .claude, and .codex there. If you set CURSOR_HOME, CLAUDE_HOME, CODEX_HOME, or TRANSCRIPTS_MCP_INDEX for the server, point them inside the temporary home too. Configure your client to run bun apps/mcp/src/index.ts from the repository. The adapter tests show each tool's directory layout.",
         href: `${repoUrl}/tree/main/packages/adapters/src/tests`,
         label: "Fixtures and adapter tests",
       },

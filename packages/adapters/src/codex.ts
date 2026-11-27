@@ -11,7 +11,7 @@ import {
   titleFromText,
   toMessageRole,
 } from "./content.ts";
-import { codexRoot, parseIsoDate } from "./utils.ts";
+import { defaultCodexRoot, parseIsoDate } from "./utils.ts";
 
 const uuidAtEnd = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
 
@@ -45,17 +45,19 @@ function codexToMessage(line: CodexLine): Message | null {
 }
 
 function sessionIdFromCodexPath(filePath: string): string {
-  const base = basename(filePath, ".jsonl");
+  const base = basename(filePath).replace(/\.jsonl(?:\.zst)?$/i, "");
   const match = uuidAtEnd.exec(base);
   return match?.[1] ?? base;
 }
 
 export function createCodexAdapter(rootDir?: string): TranscriptAdapter {
+  const root = () => rootDir ?? (process.env.CODEX_HOME || defaultCodexRoot());
   return defineJsonlAdapter({
     id: "codex",
     displayName: "Codex",
-    root: () => rootDir ?? codexRoot(),
-    sessionFiles: "sessions/*/*/*/*.jsonl",
+    root,
+    roots: () => (rootDir === undefined ? [root(), defaultCodexRoot()] : [rootDir]),
+    sessionFiles: ["sessions/*/*/*/*.jsonl", "sessions/*/*/*/rollout-*.jsonl.zst"],
     sessionIdFromPath: sessionIdFromCodexPath,
     lineSchema: codexLineSchema,
     toMessage: codexToMessage,

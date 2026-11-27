@@ -3,7 +3,7 @@ import type { CandidateHit, GrepHit } from "./types.ts";
 import {
   readJsonlLinesAt,
   readJsonlLinesAtOffsets,
-  type AdapterRegistry,
+  type TranscriptAdapter,
 } from "@transcripts-mcp/core";
 
 import { candidateWindow } from "./constants.ts";
@@ -14,7 +14,7 @@ export type CandidateLineReader = (
 ) => Promise<Map<number, string>>;
 
 export async function normalizeCandidates(
-  registry: AdapterRegistry,
+  adapter: TranscriptAdapter,
   candidates: AsyncIterable<CandidateHit>,
   limit: number,
   readLines: CandidateLineReader = readCandidateLines,
@@ -26,18 +26,18 @@ export async function normalizeCandidates(
   for await (const candidate of candidates) {
     window.push(candidate);
     if (window.length < candidateWindow) continue;
-    await appendAcceptedHits(registry, window, hits, limit, readLines);
+    await appendAcceptedHits(adapter, window, hits, limit, readLines);
     window.length = 0;
     if (hits.length >= limit) return hits;
   }
   if (window.length > 0 && hits.length < limit) {
-    await appendAcceptedHits(registry, window, hits, limit, readLines);
+    await appendAcceptedHits(adapter, window, hits, limit, readLines);
   }
   return hits;
 }
 
 async function appendAcceptedHits(
-  registry: AdapterRegistry,
+  adapter: TranscriptAdapter,
   window: readonly CandidateHit[],
   hits: GrepHit[],
   limit: number,
@@ -45,7 +45,6 @@ async function appendAcceptedHits(
 ): Promise<void> {
   const needed = new Map<string, CandidateHit[]>();
   for (const candidate of window) {
-    if (registry.resolveByPath(candidate.path) === undefined) continue;
     const pathCandidates = needed.get(candidate.path);
     if (pathCandidates === undefined) needed.set(candidate.path, [candidate]);
     else pathCandidates.push(candidate);
@@ -58,8 +57,6 @@ async function appendAcceptedHits(
 
   for (const candidate of window) {
     if (hits.length >= limit) return;
-    const adapter = registry.resolveByPath(candidate.path);
-    if (adapter === undefined) continue;
     const line = linesByPath.get(candidate.path)?.get(candidate.lineNumber);
     if (line === undefined) continue;
     const message = adapter.parseRawLine(line);

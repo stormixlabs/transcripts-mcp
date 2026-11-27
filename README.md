@@ -71,12 +71,13 @@ For project scope, add the same `mcpServers` configuration shown above to `.mcp.
 
 ### Codex
 
-Add to `~/.codex/config.toml`:
+Add this server to `config.toml` in your Codex home (usually `~/.codex`). The last line forwards the active profile to the server.
 
 ```toml
 [mcp_servers.transcripts]
 command = "npx"
 args = ["-y", "transcripts-mcp"]
+env_vars = ["CODEX_HOME"]
 ```
 
 ### Cursor plugin
@@ -135,7 +136,7 @@ Result limits default to 50 for session listing and grep, 200 messages for trans
 
 `grep_transcripts` searches raw JSONL files and returns adapter-normalized results. It supports `fuzzy` (the default), `plain`, and `regex` modes.
 
-Search uses `@ff-labs/fff-bun`. If the native library cannot load, the server falls back to a streaming scan.
+Search uses `@ff-labs/fff-bun` for plain files and streams compressed rollouts. It also streams plain files when the native library is unavailable. Streaming scan limits apply to decompressed bytes. If the scan reaches a limit after finding matches, the tool returns those matches with a partial-results notice. Use `build_index` and `search_transcripts` to search larger collections.
 
 ### Full-text search
 
@@ -170,7 +171,7 @@ The first semantic build downloads the `all-MiniLM-L6-v2` model. Embeddings are 
 
 ## Configuration
 
-Transcript directories are discovered automatically. Set these environment variables in your MCP client's server configuration to configure their locations:
+Set these environment variables in your MCP client's server configuration to choose where the server looks for transcripts and its index.
 
 | Variable                | Default                       |
 | ----------------------- | ----------------------------- |
@@ -187,6 +188,8 @@ under the `claude-code` provider; setting an environment variable adds a home ra
 than hiding the others. Duplicate directories are searched once. Restart the MCP
 server after adding a home or changing T3 settings. Homes at other locations must
 be referenced by an environment variable or T3 settings.
+
+Codex discovery includes both `CODEX_HOME/sessions` and `~/.codex/sessions`. It reads plain JSONL sessions and compressed `rollout-*.jsonl.zst` archives. After adding a home or upgrading the server, run `build_index` to include newly discovered sessions in ranked search.
 
 ## Privacy and local storage
 

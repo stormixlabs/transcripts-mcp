@@ -1,9 +1,19 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  symlink,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { zstdCompressSync } from "node:zlib";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { codexAdapter, createCodexAdapter } from "../codex.ts";
 
@@ -22,7 +32,120 @@ describe("codex adapter", () => {
   const tempDirs: string[] = [];
 
   afterEach(async () => {
+    vi.unstubAllEnvs();
     await Promise.all(tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+  });
+
+  async function isolateHomes() {
+    const home = await mkdtemp(join(tmpdir(), "transcripts-codex-homes-"));
+    tempDirs.push(home);
+    const configured = join(home, "configured");
+    vi.stubEnv("USERPROFILE", home);
+    vi.stubEnv("HOME", home);
+    vi.stubEnv("CODEX_HOME", configured);
+    return { home, configured, fallback: join(home, ".codex") };
+  }
+
+  async function writeRollout(root: string, filename: string, text: string) {
+    const day = join(root, "sessions", "2026", "02", "24");
+    await mkdir(day, { recursive: true });
+    const path = join(day, filename);
+    const line = JSON.stringify({
+      type: "response_item",
+      payload: { role: "user", content: [{ type: "input_text", text }] },
+    });
+    await writeFile(path, filename.endsWith(".zst") ? zstdCompressSync(line) : line);
+    return realpath(path);
+  }
+
+  it("should list both homes by mtime and read a compressed rollout by path and id", async () => {
+    const { configured, fallback } = await isolateHomes();
+    const archiveId = "dddddddd-eeee-4fff-8000-111111111111";
+    const plain = await writeRollout(configured, `rollout-${sessionId}.jsonl`, "configured home");
+    const archived = await writeRollout(fallback, `rollout-${archiveId}.jsonl.zst`, "default home");
+    const backup = await writeRollout(fallback, "rollout-backup.jsonl.bak", "backup");
+    const wrongName = await writeRollout(fallback, "notes.jsonl.zst", "notes");
+    await utimes(plain, new Date(0), new Date(0));
+
+    const sessions = await Array.fromAsync(codexAdapter.listSessions({}));
+    expect(sessions.map(({ path, id }) => ({ path, id }))).toEqual([
+      { path: archived, id: archiveId },
+      { path: plain, id: sessionId },
+    ]);
+    expect(
+      (await Array.fromAsync(codexAdapter.listSessions({ cursor: archived }))).map((s) => s.path),
+    ).toEqual([plain]);
+    for (const path of [archived, undefined]) {
+      const session = await codexAdapter.readSession({ provider: "codex", id: archiveId, path });
+      expect(session.messages.map((message) => message.text)).toEqual(["default home"]);
+    }
+    for (const path of [backup, wrongName]) {
+      await expect(
+        codexAdapter.readSession({ provider: "codex", id: "backup", path }),
+      ).rejects.toThrow("Session path does not match adapter session files");
+    }
+    await expect(
+      createCodexAdapter(configured).readSession({
+        provider: "codex",
+        id: archiveId,
+        path: archived,
+      }),
+    ).rejects.toThrow("Session path is outside adapter roots");
+  });
+
+  it("should use the default home when the configured home is missing or aliases the default", async () => {
+    const { configured, fallback } = await isolateHomes();
+    const path = await writeRollout(fallback, `rollout-${sessionId}.jsonl`, "fallback");
+    expect(await codexAdapter.isAvailable()).toBe(true);
+    expect((await codexAdapter.readSession({ provider: "codex", id: sessionId })).path).toBe(path);
+
+    await symlink(fallback, configured, "junction");
+    const sessions = await Array.fromAsync(codexAdapter.listSessions({}));
+    expect(await Promise.all(sessions.map((session) => realpath(session.path)))).toEqual([path]);
+  });
+
+  it("should require a path for an id shared by two homes", async () => {
+    const { configured, fallback } = await isolateHomes();
+    const name = `rollout-${sessionId}.jsonl`;
+    const plain = await writeRollout(configured, name, "active");
+    const archived = await writeRollout(fallback, `${name}.zst`, "archive");
+    await expect(codexAdapter.readSession({ provider: "codex", id: sessionId })).rejects.toThrow(
+      "provide a session path",
+    );
+    expect(
+      (await codexAdapter.readSession({ provider: "codex", id: sessionId, path: plain })).path,
+    ).toBe(plain);
+    const fromArchive = await codexAdapter.readSession({
+      provider: "codex",
+      id: sessionId,
+      path: archived,
+    });
+    expect(fromArchive.messages[0]?.text).toBe("archive");
+  });
+
+  it("should return file metadata without opening the archive when enumerating for the index", async () => {
+    const { fallback } = await isolateHomes();
+    const path = await writeRollout(fallback, `rollout-${sessionId}.jsonl.zst`, "archived");
+    await writeFile(path, "invalid Zstandard data");
+    const files = await Array.fromAsync(codexAdapter.listSessions({ fileMetadataOnly: true }));
+    expect(files).toEqual([
+      { id: sessionId, path, provider: "codex", mtime: expect.any(Date), projectSlug: undefined },
+    ]);
+  });
+
+  it("should reject a rollout reached through a junction that leaves both homes", async () => {
+    const { home, configured, fallback } = await isolateHomes();
+    const outside = join(home, "elsewhere");
+    const name = `rollout-${sessionId}.jsonl.zst`;
+    await writeRollout(outside, name, "outside homes");
+    await mkdir(configured);
+    await mkdir(fallback);
+    await symlink(join(outside, "sessions"), join(fallback, "sessions"), "junction");
+    const path = join(fallback, "sessions", "2026", "02", "24", name);
+    await expect(
+      codexAdapter.readSession({ provider: "codex", id: sessionId, path }),
+    ).rejects.toThrow("Session path is outside adapter roots");
+    expect(await Array.fromAsync(codexAdapter.listSessions({}))).toEqual([]);
   });
 
   it("should produce a user message when parsing a conversational fixture line", async () => {

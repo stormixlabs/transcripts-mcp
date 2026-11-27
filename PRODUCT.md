@@ -32,7 +32,7 @@ Configured once in the client's MCP file, then used from inside a session:
 - Claude Code: `~/.claude.json`
 - Codex: `~/.codex/config.toml`
 
-Transcripts live under `~/.cursor`, `~/.claude`, and `~/.codex` (overridable via `CURSOR_HOME`, `CLAUDE_HOME`, `CODEX_HOME`). Ranked search uses an optional index at `~/.transcripts-mcp/index.db` (`TRANSCRIPTS_MCP_INDEX`).
+Cursor uses `CURSOR_HOME` or `~/.cursor`. Claude Code reads its default and configured homes. Codex reads sessions from both `CODEX_HOME` and `~/.codex`. Ranked search uses an optional index at `~/.transcripts-mcp/index.db` (`TRANSCRIPTS_MCP_INDEX`).
 
 The marketing site is `apps/www`, live at https://transcriptsmcp.dev/. The Cursor plugin is `distribution/plugin`. The published package is `transcripts-mcp` on public npm, so `npx transcripts-mcp` needs no registry flag and no token.
 

@@ -1,8 +1,10 @@
+import type { Readable } from "node:stream";
 import type { ZodType } from "zod";
 
 import { createReadStream } from "node:fs";
 import { open, type FileHandle } from "node:fs/promises";
 import { createInterface } from "node:readline";
+import { createZstdDecompress } from "node:zlib";
 
 const LINE_CHUNK_BYTES = 64 * 1024;
 
@@ -24,8 +26,21 @@ export function parseJsonLine<T>(text: string, schema: ZodType<T>): ParseJsonLin
   }
 }
 
+export function isCompressedJsonl(path: string): boolean {
+  return /\.jsonl\.zst$/i.test(path);
+}
+
+export function createJsonlReadStream(path: string): Readable {
+  const file = createReadStream(path);
+  if (!isCompressedJsonl(path)) return file;
+  const decoder = createZstdDecompress();
+  file.once("error", (error) => decoder.destroy(error));
+  decoder.once("close", () => file.destroy());
+  return file.pipe(decoder);
+}
+
 export async function* readJsonlLines(path: string): AsyncIterable<string> {
-  const stream = createReadStream(path, { encoding: "utf8" });
+  const stream = createJsonlReadStream(path);
   const lines = createInterface({ input: stream, crlfDelay: Infinity });
   try {
     let isFirst = true;
@@ -78,6 +93,14 @@ export async function readJsonlLinesAtOffsets(
   path: string,
   locations: readonly JsonlLineOffset[],
 ): Promise<Map<number, string>> {
+  if (isCompressedJsonl(path)) {
+    return readJsonlLinesAt(
+      path,
+      locations
+        .filter((location) => location.byteOffset >= 0)
+        .map((location) => location.lineNumber),
+    );
+  }
   const found = new Map<number, string>();
   const file = await open(path, "r");
   try {
@@ -127,33 +150,18 @@ export async function* readHeadJsonlLines(path: string, maxLines: number): Async
 }
 
 export async function readFirstJsonlLine(path: string): Promise<string | null> {
-  const file = await open(path, "r");
-  try {
-    const chunks: string[] = [];
-    let position = 0;
-    const buffer = Buffer.alloc(LINE_CHUNK_BYTES);
-    for (;;) {
-      const result = await file.read(buffer, 0, buffer.length, position);
-      if (result.bytesRead === 0) break;
-      const text = buffer.toString("utf8", 0, result.bytesRead);
-      const newlineAt = text.indexOf("\n");
-      if (newlineAt !== -1) {
-        const raw = text.slice(0, newlineAt);
-        chunks.push(raw.endsWith("\r") ? raw.slice(0, -1) : raw);
-        break;
-      }
-      chunks.push(text);
-      position += result.bytesRead;
-    }
-    if (chunks.length === 0) return null;
-    const line = chunks.join("");
-    return line.length === 0 ? null : stripBom(line);
-  } finally {
-    await file.close();
-  }
+  const first = await readJsonlLineAt(path, 1);
+  return first === "" ? null : first;
 }
 
 export async function readLastJsonlLine(path: string): Promise<string | null> {
+  if (isCompressedJsonl(path)) {
+    let last: string | null = null;
+    for await (const line of readJsonlLines(path)) {
+      if (line.length > 0) last = line;
+    }
+    return last;
+  }
   const file = await open(path, "r");
   try {
     const info = await file.stat();

@@ -9,8 +9,8 @@ export function claudeRoot(): string {
   return process.env.CLAUDE_HOME ?? join(homedir(), ".claude");
 }
 
-export function codexRoot(): string {
-  return process.env.CODEX_HOME ?? join(homedir(), ".codex");
+export function defaultCodexRoot(): string {
+  return join(homedir(), ".codex");
 }
 
 export function parseIsoDate(value: string | undefined): Date | undefined {
