@@ -2,7 +2,7 @@
   "mcpServers": {
     "transcripts": {
       "command": "npx",
-      "args": ["-y", "transcripts-mcp@0.1.1"]
+      "args": ["-y", "transcripts-mcp@0.1.2"]
     }
   }
 }

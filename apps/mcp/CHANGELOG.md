@@ -1,5 +1,13 @@
 # @transcripts-mcp/mcp
 
+## 0.1.2
+
+### Patch Changes
+
+- 25c2f5c: Fix grep failing when a compressed Codex rollout is oversized or the archives exceed the scan limit. Grep now searches the rest and says what it left out
+- Updated dependencies [25c2f5c]
+  - @transcripts-mcp/search@0.1.2
+
 ## 0.1.1
 
 ### Patch Changes
