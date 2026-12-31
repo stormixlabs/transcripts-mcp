@@ -1,5 +1,11 @@
 # transcripts-mcp
 
+## 0.1.1
+
+### Patch Changes
+
+- 7304b46: Find and search compressed Codex rollouts across configured and default homes
+
 ## 0.1.0
 
 ### Minor Changes

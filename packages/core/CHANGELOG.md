@@ -1,5 +1,15 @@
 # @transcripts-mcp/core
 
+## 0.2.0
+
+### Minor Changes
+
+- d5c2e71: Discover and search all Claude homes, including custom T3 instances
+
+### Patch Changes
+
+- 7304b46: Find and search compressed Codex rollouts across configured and default homes
+
 ## 0.1.0
 
 ### Minor Changes
