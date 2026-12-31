@@ -12411,7 +12411,7 @@ declare type IncomingRequestCfPropertiesEdgeRequestKeepAliveStatus =
   | 2 /** No connection re-use, opening keepalive connection failed */
   | 3 /** No connection re-use, keepalive accepted and saved */
   | 4 /** Connection re-use, refused by the origin server (`TCP FIN`) */
-  | 5; /** connection re-use, accepted by the origin server */
+  | 5; /** Connection re-use, accepted by the origin server */
 /** ISO 3166-1 Alpha-2 codes */
 declare type Iso3166Alpha2Code =
   | "AD"

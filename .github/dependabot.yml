@@ -15,6 +15,10 @@ updates:
     cooldown:
       default-days: 3
       semver-major-days: 7
+    ignore:
+      # The Bun bundle crashes on start with 2.6.0.
+      - dependency-name: "@modelcontextprotocol/server"
+        versions: ["2.6.0"]
     groups:
       oxlint:
         patterns:
