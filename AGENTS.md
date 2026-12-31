@@ -87,7 +87,7 @@ pnpm test
 
 ## Cursor Cloud specific instructions
 
-The repository pins Node 26.15.1 in `.nvmrc` and pnpm 12.3.3 in `package.json`'s
+The repository pins Node 26.15.1 in `.nvmrc` and pnpm 12.26.0 in `package.json`'s
 `packageManager`. CI uses the Bun minimum from `package.json`'s `engines.bun`, currently 1.4.0.
 Cloud images may expose a different Node version first on `PATH`; install or activate the
 repository pin before running project commands. The `install` step runs
@@ -101,7 +101,7 @@ command:
 
 ```bash
 export NVM_DIR="$HOME/.nvm"; . "$NVM_DIR/nvm.sh"; nvm install >/dev/null; nvm use >/dev/null
-corepack prepare pnpm@12.3.3 --activate
+corepack prepare pnpm@12.26.0 --activate
 export PATH="$(dirname "$(nvm which 26.15.1)"):$HOME/.bun/bin:$PATH"
 ```
 

@@ -13,7 +13,7 @@ catalog:
   typescript: ^7.0.2
   oxlint: ^1.81.0
   oxfmt: ^0.66.0
-  zod: ^4.5.4
+  zod: ^4.6.7
 allowBuilds:
   better-sqlite3: true
   esbuild: true
