@@ -1,5 +1,12 @@
 # transcripts-mcp
 
+## 0.1.3
+
+### Patch Changes
+
+- 1e9727a: Publish the server to the official MCP registry
+- 3778d0c: Update bundled dependencies to versions without known vulnerabilities
+
 ## 0.1.2
 
 ### Patch Changes

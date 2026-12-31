@@ -1,5 +1,13 @@
 # @transcripts-mcp/mcp
 
+## 0.1.3
+
+### Patch Changes
+
+- 3778d0c: Update bundled dependencies to versions without known vulnerabilities
+- Updated dependencies [3778d0c]
+  - @transcripts-mcp/search@0.1.3
+
 ## 0.1.2
 
 ### Patch Changes
