@@ -48,7 +48,12 @@ types and is not handwritten.
 
 ## Deployment follow-up
 
-Deploy with `pnpm deploy:www`, then manually verify
+Cloudflare builds and publishes each push to `main` that changes `apps/www`.
+Publishing stops if the repository moves to another owner. To restore it, install
+the Cloudflare Workers and Pages GitHub app for the new owner, then disconnect and
+reconnect the repository in the `transcripts-mcp-www` build settings.
+
+To deploy by hand, run `pnpm deploy:www`, then manually verify
 `https://transcriptsmcp.dev` and request a new readiness audit. Search ranking and
 indexing require Search Console/Bing Webmaster Tools access and time to recrawl.
 
