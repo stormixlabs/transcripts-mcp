@@ -195,13 +195,22 @@ jobs:
       - name: Publish main package
         run: npm publish packages/cli/dist/stage
 
+      - name: Name binaries by platform
+        run: |
+          set -euo pipefail
+          mkdir release-assets
+          for dir in packages/cli/dist/platforms/*; do
+            name="transcripts-mcp-$(basename "$dir")"
+            if [ -f "$dir/transcripts-mcp.exe" ]; then
+              cp "$dir/transcripts-mcp.exe" "release-assets/$name.exe"
+            else
+              cp "$dir/transcripts-mcp" "release-assets/$name"
+            fi
+          done
+
       - name: Attach binaries to GitHub Release
         uses: softprops/action-gh-release@v3
         with:
-          files: |
-            packages/cli/dist/platforms/darwin-arm64/transcripts-mcp
-            packages/cli/dist/platforms/darwin-x64/transcripts-mcp
-            packages/cli/dist/platforms/linux-arm64/transcripts-mcp
-            packages/cli/dist/platforms/linux-x64/transcripts-mcp
-            packages/cli/dist/platforms/win32-x64/transcripts-mcp.exe
+          files: release-assets/*
+          fail_on_unmatched_files: true
           generate_release_notes: true
