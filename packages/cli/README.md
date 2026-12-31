@@ -27,8 +27,8 @@ If `search_transcripts` reports `INDEX_REBUILD_REQUIRED` after a server upgrade,
 
 The server does not modify transcripts. Search results are returned to your MCP client, which handles them according to its own settings.
 
-See the [README](https://github.com/Stormix/transcripts-mcp#readme) for client-specific setup, tool reference, and configuration. Development instructions are in [CONTRIBUTING.md](https://github.com/Stormix/transcripts-mcp/blob/main/CONTRIBUTING.md).
+See the [README](https://github.com/stormixlabs/transcripts-mcp#readme) for client-specific setup, tool reference, and configuration. Development instructions are in [CONTRIBUTING.md](https://github.com/stormixlabs/transcripts-mcp/blob/main/CONTRIBUTING.md).
 
 ## License
 
-[MIT](https://github.com/Stormix/transcripts-mcp/blob/main/LICENSE)
+[MIT](https://github.com/stormixlabs/transcripts-mcp/blob/main/LICENSE)

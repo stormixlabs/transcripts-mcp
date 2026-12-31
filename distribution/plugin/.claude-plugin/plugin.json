@@ -6,6 +6,6 @@
     "name": "Stormix"
   },
   "license": "MIT",
-  "repository": "https://github.com/Stormix/transcripts-mcp",
+  "repository": "https://github.com/stormixlabs/transcripts-mcp",
   "mcpServers": "./mcp.json"
 }

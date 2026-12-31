@@ -6,7 +6,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Stormix/transcripts-mcp.git"
+    "url": "git+https://github.com/stormixlabs/transcripts-mcp.git"
   },
   "bin": {
     "transcripts-mcp": "./dist/cli.js"

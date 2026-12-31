@@ -21,7 +21,7 @@ Launch the official npm executable with npx transcripts-mcp from an MCP client. 
 - [Product and tool overview](https://transcriptsmcp.dev/index.md): Installation, search tiers, and available tools.
 - [FAQ](https://transcriptsmcp.dev/faq/index.md): Supported clients, indexing, paths, and semantic search limitations.
 - [Official npm CLI package](https://www.npmjs.com/package/transcripts-mcp): The transcripts-mcp executable starts a local MCP stdio server.
-- [Source and README](https://github.com/Stormix/transcripts-mcp): Implementation and full setup instructions.
+- [Source and README](https://github.com/stormixlabs/transcripts-mcp): Implementation and full setup instructions.
 
 ## Optional
 

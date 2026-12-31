@@ -94,7 +94,7 @@ The plugin includes an MCP configuration pinned to a package version.
 Install the MCP server and transcript-search skill together from the repository's marketplace. Run these commands inside Claude Code:
 
 ```text
-/plugin marketplace add Stormix/transcripts-mcp
+/plugin marketplace add stormixlabs/transcripts-mcp
 /plugin install transcripts-mcp@stormix-plugins
 ```
 
@@ -192,7 +192,7 @@ Indexed search stores message text and, when enabled, embeddings in the local SQ
 Requires [Bun](https://bun.sh) >= 1.4.0, [Node.js](https://nodejs.org) >= 26.8.1, and [pnpm](https://pnpm.io) 12.3.3. Node is pinned in `.nvmrc`; pnpm is pinned in `package.json`'s `packageManager`. CI uses the Bun minimum from `package.json`'s `engines.bun`.
 
 ```bash
-git clone https://github.com/Stormix/transcripts-mcp.git
+git clone https://github.com/stormixlabs/transcripts-mcp.git
 cd transcripts-mcp
 pnpm install
 pnpm start

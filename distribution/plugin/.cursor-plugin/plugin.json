@@ -8,5 +8,5 @@
   "keywords": ["transcripts", "mcp", "cursor", "claude", "codex"],
   "license": "MIT",
   "logo": "assets/logo.svg",
-  "repository": "https://github.com/Stormix/transcripts-mcp"
+  "repository": "https://github.com/stormixlabs/transcripts-mcp"
 }

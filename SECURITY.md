@@ -6,7 +6,7 @@ Indexed search writes message text to a local SQLite database. Optional semantic
 
 ## Reporting a vulnerability
 
-Use [GitHub private vulnerability reporting](https://github.com/Stormix/transcripts-mcp/security/advisories/new). If it is unavailable, email [hello@stormix.co](mailto:hello@stormix.co).
+Use [GitHub private vulnerability reporting](https://github.com/stormixlabs/transcripts-mcp/security/advisories/new). If it is unavailable, email [hello@stormix.co](mailto:hello@stormix.co).
 
 Include the affected version or commit, steps to reproduce, and the impact. Remove secrets and private transcript contents from examples. Please do not open a public issue for an unpatched vulnerability.
 

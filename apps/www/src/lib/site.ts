@@ -1,6 +1,6 @@
 import { formatToolInputs, toolContractList } from "@transcripts-mcp/contracts";
 
-export const repoUrl = "https://github.com/Stormix/transcripts-mcp";
+export const repoUrl = "https://github.com/stormixlabs/transcripts-mcp";
 export const packageName = "transcripts-mcp";
 export const launchCommand = `npx ${packageName}`;
 
