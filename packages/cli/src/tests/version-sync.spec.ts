@@ -69,6 +69,16 @@ describe("version metadata sync", () => {
     const missingPackage = runSync(missingPackageRoot, "--check");
     expect(missingPackage.status).toBe(1);
     expect(missingPackage.stderr).toContain("Expected exactly one npm package entry");
+
+    const renamedRoot = await createFixture();
+    await writeJson(renamedRoot, "packages/cli/package.json", {
+      name: "transcripts-mcp",
+      version: "1.2.3",
+      mcpName: "fixture/renamed",
+    });
+    const renamed = runSync(renamedRoot, "--check");
+    expect(renamed.status).toBe(1);
+    expect(renamed.stderr).toContain("must be named fixture/renamed");
   });
 });
 
@@ -94,7 +104,11 @@ async function createFixture(): Promise<string> {
   ]) {
     await mkdir(join(root, directory), { recursive: true });
   }
-  await writeJson(root, "packages/cli/package.json", { name: "transcripts-mcp", version: "1.2.3" });
+  await writeJson(root, "packages/cli/package.json", {
+    name: "transcripts-mcp",
+    version: "1.2.3",
+    mcpName: "fixture/server",
+  });
   const plugin = {
     name: "transcripts-mcp",
     description: "fixture",

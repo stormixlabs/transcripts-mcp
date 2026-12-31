@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { z } from "zod";
 
-const cliPackageSchema = z.object({ name: z.string(), version: z.string() });
+const cliPackageSchema = z.object({ name: z.string(), version: z.string(), mcpName: z.string() });
 const pluginSchema = z
   .object({
     name: z.string(),
@@ -69,7 +69,7 @@ const serverSchema = z
   })
   .passthrough();
 
-export async function syncVersionMetadata(repoRoot: string, check: boolean): Promise<string[]> {
+async function syncVersionMetadata(repoRoot: string, check: boolean): Promise<string[]> {
   const cliPackage = cliPackageSchema.parse(
     JSON.parse(await readFile(join(repoRoot, "packages", "cli", "package.json"), "utf8")),
   );
@@ -108,6 +108,9 @@ export async function syncVersionMetadata(repoRoot: string, check: boolean): Pro
 
   const serverPath = join(repoRoot, "apps", "www", "public", "server.json");
   const server = serverSchema.parse(JSON.parse(await readFile(serverPath, "utf8")));
+  if (server.name !== cliPackage.mcpName) {
+    throw new Error(`${relative(repoRoot, serverPath)} must be named ${cliPackage.mcpName}`);
+  }
   const packageEntries = server.packages.filter(
     (packageEntry) =>
       packageEntry.registryType === "npm" && packageEntry.identifier === cliPackage.name,

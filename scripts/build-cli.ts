@@ -12,6 +12,7 @@ const packageSchema = z.object({
   version: z.string(),
   description: z.string(),
   license: z.string(),
+  mcpName: z.string(),
   repository: z.object({
     type: z.string(),
     url: z.string(),
