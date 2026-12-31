@@ -20,7 +20,7 @@ jobs:
       - name: Setup pnpm and Node.js
         uses: pnpm/setup@v2
         with:
-          runtime: node@26.8.1
+          runtime: node@26.15.1
           cache: true
           install: false
 
