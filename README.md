@@ -136,7 +136,7 @@ Result limits default to 50 for session listing and grep, 200 messages for trans
 
 `grep_transcripts` searches raw JSONL files and returns adapter-normalized results. It supports `fuzzy` (the default), `plain`, and `regex` modes.
 
-Search uses `@ff-labs/fff-bun` for plain files and streams compressed rollouts. It also streams plain files when the native library is unavailable. Streaming scan limits apply to decompressed bytes. If the scan reaches a limit after finding matches, the tool returns those matches with a partial-results notice. Use `build_index` and `search_transcripts` to search larger collections.
+Search uses `@ff-labs/fff-bun` for plain files and streams compressed rollouts. It also streams plain files when the native library is unavailable. Streaming scan limits apply to decompressed bytes. The scan skips oversized lines and files. If it reaches the total size or time limit, plain files are still searched natively where possible. The result includes a partial-results notice whenever something was left out. Use `build_index` and `search_transcripts` to search larger collections.
 
 ### Full-text search
 

@@ -112,7 +112,7 @@ describe("createServer", () => {
 
     const result = await grepTranscripts(registry, { query: "hello", mode: "plain", limit: 10 });
     expect(JSON.parse(result.content[0]?.text ?? "null")).toMatchObject([{ sessionId }]);
-    expect(result.content[1]?.text).toContain("Partial results. Grep line exceeds");
+    expect(result.content[1]?.text).toContain("Partial results. Not fully searched: 1 line over");
   });
 
   it("should preserve structured index recovery errors", async () => {

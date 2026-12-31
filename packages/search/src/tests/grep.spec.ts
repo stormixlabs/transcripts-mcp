@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { createRegistry, readJsonlLinesAt } from "@transcripts-mcp/core";
+import { createRegistry, readJsonlLinesAt, type TranscriptAdapter } from "@transcripts-mcp/core";
 
 import {
   candidateWindow,
@@ -145,26 +145,52 @@ describe("grep transcripts", () => {
     ).rejects.toThrow("Grep scan exceeds 1024 bytes");
   });
 
-  it("should retain confirmed hits when an archive exceeds the line limit", async () => {
+  it("should search the rest of an archive when one line exceeds the line limit", async () => {
     const primary = await createFixtureRoot();
     const secondary = await createFixtureRoot();
     roots.push(primary, secondary);
     await writeSession(primary, "plain", [messageLine("user", "gearbox plain")]);
     await writeArchivedSession(secondary, "archive", [
-      messageLine("user", "gearbox archive"),
+      messageLine("user", "gearbox before"),
       "x".repeat(maxGrepLineBytes + 1),
+      messageLine("user", "gearbox after"),
     ]);
     const registry = createRegistry([createFixtureAdapter(primary, [primary, secondary])]);
     const notices: string[] = [];
     const hits = await grepTranscripts(registry, { query: "gearbox" }, (reason) =>
       notices.push(reason),
     );
-    expect(hits.map((hit) => hit.sessionId)).toEqual(["plain", "archive"]);
-    expect(notices).toEqual([expect.stringContaining("Grep line exceeds")]);
-    await expect(
-      grepTranscripts(registry, { query: "absent" }, (reason) => notices.push(reason)),
-    ).rejects.toThrow("Grep line exceeds");
-    expect(notices).toHaveLength(1);
+    expect(hits.map((hit) => [hit.sessionId, hit.lineNumber])).toEqual([
+      ["plain", 1],
+      ["archive", 1],
+      ["archive", 3],
+    ]);
+    expect(notices).toEqual([`Not fully searched: 1 line over ${maxGrepLineBytes} bytes`]);
+  });
+
+  it("should keep searching plain files natively after archives spend the scan budget", async () => {
+    const primary = await createFixtureRoot();
+    const secondary = await createFixtureRoot();
+    roots.push(primary, secondary);
+    await writeArchivedSession(primary, "archive", [messageLine("user", "x".repeat(16_384))]);
+    await writeSession(secondary, "plain", [messageLine("user", "gearbox plain")]);
+    const registry = createRegistry([createFixtureAdapter(primary, [primary, secondary])]);
+    const searchNatively = (query: string) => async (_adapter: TranscriptAdapter, root: string) =>
+      root === secondary ? scanGrep(createFixtureRegistry(root), { query }) : [];
+    for (const [query, expected] of [
+      ["gearbox", ["plain"]],
+      ["absent", []],
+    ] as const) {
+      const notices: string[] = [];
+      const hits = await scanGrep(
+        registry,
+        { query },
+        { maxBytes: 1024, onPartial: (reason) => notices.push(reason) },
+        searchNatively(query),
+      );
+      expect(hits.map((hit) => hit.sessionId)).toEqual(expected);
+      expect(notices).toEqual(["Grep scan exceeds 1024 bytes"]);
+    }
   });
 
   it("should propagate archive decoder errors after an earlier match", async () => {
@@ -205,22 +231,43 @@ describe("grep transcripts", () => {
     );
   });
 
-  it("should reject an oversized fallback line distinctly", async () => {
+  it("should skip oversized fallback files and lines and report them once", async () => {
     const root = await createFixtureRoot();
     roots.push(root);
-    await writeSession(root, "large-line", ["x".repeat(maxGrepLineBytes + 1)]);
-    await expect(scanGrep(createFixtureRegistry(root), { query: "absent" })).rejects.toThrow(
-      "Grep line exceeds",
-    );
+    await writeSession(root, "large-file-1", ["x".repeat(maxFileSizeBytes + 1)]);
+    await writeSession(root, "large-file-2", ["x".repeat(maxFileSizeBytes + 1)]);
+    await writeSession(root, "large-line", [
+      "x".repeat(maxGrepLineBytes + 1),
+      messageLine("user", "gearbox"),
+    ]);
+    const registry = createFixtureRegistry(root);
+    const notice =
+      `Not fully searched: 2 files over ${maxFileSizeBytes} bytes ` +
+      `and 1 line over ${maxGrepLineBytes} bytes`;
+    for (const [query, expected] of [
+      ["gearbox", [["large-line", 2]]],
+      ["absent", []],
+    ] as const) {
+      const notices: string[] = [];
+      const hits = await scanGrep(registry, { query }, { onPartial: (r) => notices.push(r) });
+      expect(hits.map((hit) => [hit.sessionId, hit.lineNumber])).toEqual(expected);
+      expect(notices).toEqual([notice]);
+    }
   });
 
-  it("should reject an oversized fallback file distinctly", async () => {
+  it("should keep hits from an archive that outgrows the file limit", async () => {
     const root = await createFixtureRoot();
     roots.push(root);
-    await writeSession(root, "large-file", ["x".repeat(maxFileSizeBytes + 1)]);
-    await expect(scanGrep(createFixtureRegistry(root), { query: "absent" })).rejects.toThrow(
-      "Grep file exceeds",
+    const filler = Array.from({ length: 11 }, () => "x".repeat(1024 * 1024 - 1));
+    await writeArchivedSession(root, "archive", [messageLine("user", "gearbox"), ...filler]);
+    const notices: string[] = [];
+    const hits = await scanGrep(
+      createFixtureRegistry(root),
+      { query: "gearbox" },
+      { onPartial: (reason) => notices.push(reason) },
     );
+    expect(hits).toHaveLength(1);
+    expect(notices).toEqual([`Not fully searched: 1 file over ${maxFileSizeBytes} bytes`]);
   });
 
   it("should reject aggregate fallback byte-budget exhaustion", async () => {

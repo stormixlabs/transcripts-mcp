@@ -37,30 +37,61 @@ export async function scanGrep(
   const lineMatches = compileLineMatcher(query.query, query.mode ?? "plain");
   const limit = query.limit ?? defaultHitLimit;
   const budget = createScanBudget(options);
+  const oversized: OversizedInput = { files: 0, lines: 0 };
   const hits: GrepHit[] = [];
+  let spent: GrepScanLimitError | undefined;
+  let searchedNatively = false;
   if (limit < 1) return hits;
   for (const adapter of selectedAdapters(registry, query.provider)) {
     if (!(await adapter.isAvailable())) continue;
     for (const root of await availableAdapterRoots(adapter)) {
       const plainHits = await searchPlainFiles?.(adapter, root, limit - hits.length);
       if (plainHits !== undefined) {
+        searchedNatively = true;
         hits.push(...plainHits);
         if (hits.length >= limit) return hits;
       }
+      // Native search has no scan budget, so the remaining roots still get it.
+      if (spent !== undefined) continue;
       const onlyArchives = plainHits !== undefined;
       try {
-        for await (const hit of streamScanHits(adapter, root, onlyArchives, lineMatches, budget)) {
+        for await (const hit of streamScanHits(
+          adapter,
+          root,
+          onlyArchives,
+          lineMatches,
+          budget,
+          oversized,
+        )) {
           hits.push(hit);
           if (hits.length >= limit) return hits;
         }
       } catch (error) {
-        if (!(error instanceof GrepScanLimitError) || hits.length === 0) throw error;
-        options.onPartial?.(error.message);
-        return hits;
+        if (!(error instanceof GrepScanLimitError)) throw error;
+        spent = error;
       }
     }
   }
+  if (spent !== undefined && hits.length === 0 && !searchedNatively) throw spent;
+  const reasons = [spent?.message, describeOversized(oversized)].filter(Boolean);
+  if (reasons.length > 0) options.onPartial?.(reasons.join(". "));
   return hits;
+}
+
+interface OversizedInput {
+  files: number;
+  lines: number;
+}
+
+function describeOversized({ files, lines }: OversizedInput): string {
+  const parts: string[] = [];
+  if (files > 0) {
+    parts.push(`${files} ${files === 1 ? "file" : "files"} over ${maxFileSizeBytes} bytes`);
+  }
+  if (lines > 0) {
+    parts.push(`${lines} ${lines === 1 ? "line" : "lines"} over ${maxGrepLineBytes} bytes`);
+  }
+  return parts.length === 0 ? "" : `Not fully searched: ${parts.join(" and ")}`;
 }
 
 class GrepScanLimitError extends Error {}
@@ -119,6 +150,7 @@ async function* streamScanHits(
   onlyArchives: boolean,
   lineMatches: (line: string) => boolean,
   budget: ScanBudget,
+  oversized: OversizedInput,
 ): AsyncIterable<GrepHit> {
   const patterns = [adapter.sessionFiles].flat();
   const remaining = onlyArchives
@@ -130,12 +162,13 @@ async function* streamScanHits(
     assertScanBudget(budget);
     const info = await stat(filePath);
     if (info.size > maxFileSizeBytes) {
-      throw new GrepScanLimitError(`Grep file exceeds ${maxFileSizeBytes} bytes: ${filePath}`);
+      oversized.files += 1;
+      continue;
     }
     let lineNumber = 0;
-    for await (const line of readBoundedLines(filePath, budget)) {
+    for await (const line of readBoundedLines(filePath, budget, oversized)) {
       lineNumber += 1;
-      if (!lineMatches(line)) continue;
+      if (line === undefined || !lineMatches(line)) continue;
       const message = adapter.parseRawLine(line);
       if (message === null) continue;
       yield {
@@ -149,42 +182,49 @@ async function* streamScanHits(
   }
 }
 
-async function* readBoundedLines(filePath: string, budget: ScanBudget): AsyncIterable<string> {
+/** Yields undefined for a line over the limit, so later lines keep their numbers. */
+async function* readBoundedLines(
+  filePath: string,
+  budget: ScanBudget,
+  oversized: OversizedInput,
+): AsyncIterable<string | undefined> {
   const chunks: AsyncIterable<Buffer> = createJsonlReadStream(filePath);
   let lineParts: Buffer[] = [];
   let lineBytes = 0;
   let fileBytes = 0;
+  const finishLine = (): string | undefined => {
+    const parts = lineParts;
+    const bytes = lineBytes;
+    lineParts = [];
+    lineBytes = 0;
+    if (bytes > maxGrepLineBytes) {
+      oversized.lines += 1;
+      return undefined;
+    }
+    const complete = Buffer.concat(parts, bytes);
+    return complete.subarray(0, complete.at(-1) === 13 ? bytes - 1 : bytes).toString("utf8");
+  };
   for await (const data of chunks) {
     fileBytes += data.length;
     budget.bytes += data.length;
-    if (fileBytes > maxFileSizeBytes) {
-      throw new GrepScanLimitError(`Grep file exceeds ${maxFileSizeBytes} bytes: ${filePath}`);
-    }
     assertScanBudget(budget);
+    if (fileBytes > maxFileSizeBytes) {
+      oversized.files += 1;
+      return;
+    }
     let start = 0;
     for (;;) {
       const newline = data.indexOf(10, start);
-      const end = newline === -1 ? data.length : newline;
-      const segment = data.subarray(start, end);
+      const segment = data.subarray(start, newline === -1 ? data.length : newline);
       lineBytes += segment.length;
-      if (lineBytes > maxGrepLineBytes) {
-        throw new GrepScanLimitError(`Grep line exceeds ${maxGrepLineBytes} bytes: ${filePath}`);
-      }
-      if (segment.length > 0) lineParts.push(segment);
+      if (lineBytes > maxGrepLineBytes) lineParts = [];
+      else if (segment.length > 0) lineParts.push(segment);
       if (newline === -1) break;
-      const complete = Buffer.concat(lineParts, lineBytes);
-      const contentBytes = complete.at(-1) === 13 ? lineBytes - 1 : lineBytes;
-      yield complete.subarray(0, contentBytes).toString("utf8");
-      lineParts = [];
-      lineBytes = 0;
+      yield finishLine();
       start = newline + 1;
     }
   }
-  if (lineBytes > 0) {
-    const complete = Buffer.concat(lineParts, lineBytes);
-    const contentBytes = complete.at(-1) === 13 ? lineBytes - 1 : lineBytes;
-    yield complete.subarray(0, contentBytes).toString("utf8");
-  }
+  if (lineBytes > 0) yield finishLine();
 }
 
 interface ScanBudget {
